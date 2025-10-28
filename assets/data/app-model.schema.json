@@ -1,0 +1,111 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AppModel",
+  "type": "object",
+  "required": ["app", "modules"],
+  "properties": {
+    "app": {
+      "type": "object",
+      "required": ["name", "version", "description"],
+      "properties": {
+        "name": {"type": "string"},
+        "version": {"type": "string"},
+        "description": {"type": "string"}
+      }
+    },
+    "meta": {
+      "type": "object",
+      "properties": {
+        "updated": {"type": "string"},
+        "owners": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "modules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "components"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "overview": {"type": "string"},
+          "personas": {"type": "array", "items": {"type": "object", "properties": {
+            "role": {"type": "string"},
+            "summary": {"type": "string"}
+          }}},
+          "concepts": {"type": "array", "items": {"type": "object", "properties": {
+            "term": {"type": "string"},
+            "explain": {"type": "string"}
+          }}},
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name"],
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "description": {"type": "string"},
+                "route": {"type": "string"},
+                "elements": {"type": "array", "items": {"type": "object", "properties": {
+                  "id": {"type": "string"},
+                  "type": {"type": "string"},
+                  "label": {"type": "string"}
+                }}},
+                "flows": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["id", "title", "mapping"],
+                    "properties": {
+                      "id": {"type": "string"},
+                      "title": {"type": "string"},
+                      "userStory": {"type": "string"},
+                      "mapping": {
+                        "type": "object",
+                        "required": ["uiEvent"],
+                        "properties": {
+                          "uiEvent": {"type": "string"},
+                          "frontend": {"type": "object", "properties": {
+                            "file": {"type": "string"},
+                            "function": {"type": "string"},
+                            "stateTouched": {"type": "array", "items": {"type": "string"}}
+                          }},
+                          "backend": {"type": "object", "properties": {
+                            "controller": {"type": "string"},
+                            "action": {"type": "string"},
+                            "framework": {"type": "string"}
+                          }},
+                          "api": {"type": "object", "properties": {
+                            "method": {"type": "string"},
+                            "url": {"type": "string"},
+                            "payloadShape": {}
+                          }},
+                          "database": {"type": "array", "items": {"type": "object", "properties": {
+                            "order": {"type": "number"},
+                            "type": {"type": "string"},
+                            "name": {"type": "string"},
+                            "purpose": {"type": "string"}
+                          }}}
+                        }
+                      },
+                      "notes": {"type": "array", "items": {"type": "string"}}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "glossary": {"type": "array", "items": {"type": "object", "properties": {
+      "term": {"type": "string"},
+      "definition": {"type": "string"}
+    }}},
+    "links": {"type": "array", "items": {"type": "object", "properties": {
+      "label": {"type": "string"},
+      "href": {"type": "string"}
+    }}}
+  }
+}

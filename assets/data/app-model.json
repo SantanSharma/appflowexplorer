@@ -1,0 +1,952 @@
+{
+  "app": {
+    "name": "MagicOrange Platform",
+    "version": "1.1.0",
+    "description": "AppFlow Explorer (Expanded Template)"
+  },
+  "meta": {
+    "updated": "2025-10-29",
+    "owners": [
+      "Platform Eng",
+      "Product",
+      "DataOps"
+    ]
+  },
+  "modules": [
+    {
+      "id": "forecasting",
+      "name": "Forecasting",
+      "overview": "Plan and project costs and usage across business units with scenarios and approvals.",
+      "personas": [
+        {
+          "role": "Lemon (New User)",
+          "summary": "Learn basics of creating and saving scenarios."
+        },
+        {
+          "role": "Analyst",
+          "summary": "Configure drivers, run scenarios, analyze results."
+        },
+        {
+          "role": "Developer",
+          "summary": "Implement flows and ensure correctness end-to-end."
+        }
+      ],
+      "concepts": [
+        {
+          "term": "Scenario",
+          "explain": "A saved set of assumptions used to generate a forecast."
+        },
+        {
+          "term": "Driver",
+          "explain": "Variable that influences forecast output."
+        },
+        {
+          "term": "Approval",
+          "explain": "Gate to publish scenarios to reporting."
+        }
+      ],
+      "components": [
+        {
+          "id": "scenario-list",
+          "name": "Scenario List Page",
+          "description": "Browse/create/edit scenarios and submit for approval.",
+          "route": "/forecasting/scenarios",
+          "elements": [
+            {
+              "id": "btn-new",
+              "type": "button",
+              "label": "New Scenario"
+            },
+            {
+              "id": "btn-save",
+              "type": "button",
+              "label": "Save"
+            },
+            {
+              "id": "btn-approve",
+              "type": "button",
+              "label": "Approve"
+            },
+            {
+              "id": "grid-scenarios",
+              "type": "grid",
+              "label": "Scenarios Grid"
+            }
+          ],
+          "flows": [
+            {
+              "id": "save-scenario",
+              "title": "Save Scenario",
+              "userStory": "As an analyst, I can save a scenario so I can revisit it later.",
+              "mapping": {
+                "uiEvent": "Button 'Save' click",
+                "frontend": {
+                  "file": "scenario-list.component.ts",
+                  "function": "onSave",
+                  "stateTouched": [
+                    "scenarioDraft",
+                    "validationErrors"
+                  ]
+                },
+                "backend": {
+                  "controller": "ScenarioController.cs",
+                  "action": "Save",
+                  "framework": "ASP.NET Core"
+                },
+                "api": {
+                  "method": "POST",
+                  "url": "/api/scenarios/save",
+                  "payloadShape": {
+                    "id": "number|null",
+                    "name": "string",
+                    "drivers": "Driver[]"
+                  }
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_validate_scenario",
+                    "purpose": "Business rules"
+                  },
+                  {
+                    "order": 2,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_save_scenario",
+                    "purpose": "Upsert"
+                  },
+                  {
+                    "order": 3,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_audit_scenario",
+                    "purpose": "Audit trail"
+                  }
+                ]
+              },
+              "notes": [
+                "Client + server validation",
+                "Refresh grid on success"
+              ],
+              "sequenceDiagram": "sequenceDiagram\n    participant User\n    participant UI as Scenario List Component\n    participant API as ScenarioController\n    participant Val as p_validate_scenario\n    participant DB as p_save_scenario\n    participant Audit as p_audit_scenario\n    \n    User->>UI: Click 'Save' button\n    UI->>UI: Validate form data\n    alt Validation fails\n        UI-->>User: Show validation errors\n    else Validation passes\n        UI->>API: POST /api/scenarios/save\n        Note over API: Extract scenario data\n        API->>Val: Execute validation rules\n        Val-->>API: Return validation result\n        alt Business rules fail\n            API-->>UI: 400 Bad Request\n            UI-->>User: Display error messages\n        else Business rules pass\n            API->>DB: Upsert scenario\n            DB-->>API: Scenario ID\n            API->>Audit: Log save action\n            Audit-->>API: Success\n            API-->>UI: 200 OK with scenario\n            UI->>UI: Update state\n            UI->>UI: Refresh scenarios grid\n            UI-->>User: Show success message\n        end\n    end"
+            },
+            {
+              "id": "approve-scenario",
+              "title": "Approve Scenario",
+              "userStory": "As a manager, I can approve a scenario to publish it to reporting.",
+              "mapping": {
+                "uiEvent": "Button 'Approve' click",
+                "frontend": {
+                  "file": "scenario-list.component.ts",
+                  "function": "onApprove",
+                  "stateTouched": [
+                    "selectedScenarioId"
+                  ]
+                },
+                "backend": {
+                  "controller": "ScenarioApprovalController.cs",
+                  "action": "Approve",
+                  "framework": "ASP.NET Core"
+                },
+                "api": {
+                  "method": "POST",
+                  "url": "/api/scenarios/approve"
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_lock_for_approval",
+                    "purpose": "Prevent concurrent edits"
+                  },
+                  {
+                    "order": 2,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_publish_scenario",
+                    "purpose": "Publish data to reporting layer"
+                  }
+                ]
+              },
+              "notes": [
+                "Approvals create immutable snapshot",
+                "Audit stored"
+              ],
+              "sequenceDiagram": "sequenceDiagram\n    participant User\n    participant UI as Scenario List Component\n    participant API as ScenarioApprovalController\n    participant Lock as p_lock_for_approval\n    participant Pub as p_publish_scenario\n    \n    User->>UI: Click 'Approve' button\n    UI->>UI: Confirm approval dialog\n    User->>UI: Confirm\n    UI->>API: POST /api/scenarios/approve\n    Note over API: Check user permissions\n    API->>Lock: Lock scenario for approval\n    Lock-->>API: Lock acquired\n    alt Lock failed\n        API-->>UI: 409 Conflict\n        UI-->>User: Scenario locked by another user\n    else Lock successful\n        API->>Pub: Publish scenario to reporting\n        Note over Pub: Create immutable snapshot\n        Pub-->>API: Published successfully\n        API-->>UI: 200 OK\n        UI->>UI: Update scenario status\n        UI-->>User: Approval successful\n    end"
+            }
+          ]
+        },
+        {
+          "id": "driver-config",
+          "name": "Driver Configuration",
+          "description": "Create and manage scenario drivers (growth rates, seasonality).",
+          "route": "/forecasting/drivers",
+          "elements": [
+            {
+              "id": "btn-add-driver",
+              "type": "button",
+              "label": "Add Driver"
+            },
+            {
+              "id": "btn-test-driver",
+              "type": "button",
+              "label": "Test Driver"
+            }
+          ],
+          "flows": [
+            {
+              "id": "save-driver",
+              "title": "Save Driver",
+              "mapping": {
+                "uiEvent": "Button 'Save' click",
+                "frontend": {
+                  "file": "driver-config.component.ts",
+                  "function": "onSave"
+                },
+                "backend": {
+                  "controller": "DriverController.cs",
+                  "action": "Save"
+                },
+                "api": {
+                  "method": "POST",
+                  "url": "/api/drivers/save",
+                  "payloadShape": {
+                    "name": "string",
+                    "expression": "string"
+                  }
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_validate_driver"
+                  },
+                  {
+                    "order": 2,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_save_driver"
+                  }
+                ]
+              },
+              "notes": [
+                "Expression must compile",
+                "Name is unique per module"
+              ],
+              "sequenceDiagram": "sequenceDiagram\n    participant User\n    participant UI as Driver Config Component\n    participant API as DriverController\n    participant Val as p_validate_driver\n    participant DB as p_save_driver\n    \n    User->>UI: Click 'Save' button\n    UI->>UI: Validate expression syntax\n    UI->>API: POST /api/drivers/save\n    Note over API: Parse driver definition\n    API->>Val: Validate expression\n    Val-->>API: Validation result\n    alt Expression invalid\n        API-->>UI: 400 Bad Request\n        UI-->>User: Show syntax errors\n    else Expression valid\n        API->>DB: Save driver\n        DB-->>API: Driver ID\n        API-->>UI: 200 OK with driver\n        UI->>UI: Add to driver list\n        UI-->>User: Driver saved successfully\n    end"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cost-allocation",
+      "name": "Cost Allocation",
+      "overview": "Allocate shared costs across consumers using rules and drivers.",
+      "personas": [
+        {
+          "role": "Lemon (New User)",
+          "summary": "Understand allocation basics."
+        },
+        {
+          "role": "Analyst",
+          "summary": "Configure rules and simulate results."
+        },
+        {
+          "role": "Developer",
+          "summary": "Understand execution graph and lineage."
+        }
+      ],
+      "concepts": [
+        {
+          "term": "Rule",
+          "explain": "Defines how costs move from sources to targets."
+        }
+      ],
+      "components": [
+        {
+          "id": "rule-designer",
+          "name": "Rule Designer",
+          "description": "Create/test allocation rules and chaining.",
+          "route": "/allocation/rules",
+          "elements": [
+            {
+              "id": "btn-test",
+              "type": "button",
+              "label": "Test Rule"
+            },
+            {
+              "id": "btn-save",
+              "type": "button",
+              "label": "Save"
+            },
+            {
+              "id": "btn-run",
+              "type": "button",
+              "label": "Run Allocation"
+            }
+          ],
+          "flows": [
+            {
+              "id": "save-rule",
+              "title": "Save Rule",
+              "mapping": {
+                "uiEvent": "Button 'Save' click",
+                "frontend": {
+                  "file": "rule-designer.component.ts",
+                  "function": "onSave"
+                },
+                "backend": {
+                  "controller": "RuleController.cs",
+                  "action": "Save"
+                },
+                "api": {
+                  "method": "POST",
+                  "url": "/api/rules/save"
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_validate_rule"
+                  },
+                  {
+                    "order": 2,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_save_rule"
+                  }
+                ]
+              },
+              "notes": [
+                "Transactional save with rollback"
+              ],
+              "sequenceDiagram": "sequenceDiagram\n    participant User\n    participant UI as Rule Designer\n    participant API as RuleController\n    participant Val as p_validate_rule\n    participant DB as p_save_rule\n    \n    User->>UI: Click 'Save' button\n    UI->>UI: Validate rule configuration\n    UI->>API: POST /api/rules/save\n    Note over API: Begin transaction\n    API->>Val: Validate rule logic\n    Val-->>API: Validation result\n    alt Validation failed\n        API-->>API: Rollback transaction\n        API-->>UI: 400 Bad Request\n        UI-->>User: Show validation errors\n    else Validation passed\n        API->>DB: Save rule\n        DB-->>API: Rule ID\n        API-->>API: Commit transaction\n        API-->>UI: 200 OK with rule\n        UI->>UI: Update rule list\n        UI-->>User: Rule saved successfully\n    end"
+            },
+            {
+              "id": "execute-rule",
+              "title": "Execute Allocation",
+              "mapping": {
+                "uiEvent": "Button 'Run Allocation' click",
+                "frontend": {
+                  "file": "rule-designer.component.ts",
+                  "function": "onRun"
+                },
+                "backend": {
+                  "controller": "AllocationController.cs",
+                  "action": "Run"
+                },
+                "api": {
+                  "method": "POST",
+                  "url": "/api/allocation/run",
+                  "payloadShape": {
+                    "ruleId": "number",
+                    "period": "YYYY-MM"
+                  }
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "StoredProcedure",
+                    "name": "alloc.p_prepare_inputs"
+                  },
+                  {
+                    "order": 2,
+                    "type": "StoredProcedure",
+                    "name": "alloc.p_execute_rule_graph"
+                  },
+                  {
+                    "order": 3,
+                    "type": "StoredProcedure",
+                    "name": "alloc.p_post_process_results"
+                  }
+                ]
+              },
+              "notes": [
+                "Long-running job, progress events via SignalR"
+              ],
+              "sequenceDiagram": "sequenceDiagram\n    participant User\n    participant UI as Rule Designer\n    participant API as AllocationController\n    participant Prep as p_prepare_inputs\n    participant Exec as p_execute_rule_graph\n    participant Post as p_post_process_results\n    participant SignalR as SignalR Hub\n    \n    User->>UI: Click 'Run Allocation'\n    UI->>API: POST /api/allocation/run\n    Note over API: Start async job\n    API-->>UI: 202 Accepted with job ID\n    UI->>SignalR: Subscribe to job updates\n    \n    par Background Processing\n        API->>Prep: Prepare input data\n        Prep-->>API: Inputs ready\n        API->>SignalR: Send progress 30%\n        SignalR-->>UI: Update progress bar\n        \n        API->>Exec: Execute allocation graph\n        Note over Exec: Process rule chains\n        Exec-->>API: Execution complete\n        API->>SignalR: Send progress 70%\n        SignalR-->>UI: Update progress bar\n        \n        API->>Post: Post-process results\n        Post-->>API: Results finalized\n        API->>SignalR: Send progress 100%\n        SignalR-->>UI: Update progress bar\n    end\n    \n    API->>SignalR: Job complete\n    SignalR-->>UI: Show completion message\n    UI-->>User: Allocation completed successfully"
+            }
+          ]
+        },
+        {
+          "id": "allocation-results",
+          "name": "Allocation Results",
+          "description": "View and validate allocation outputs.",
+          "route": "/allocation/results",
+          "elements": [
+            {
+              "id": "grid-results",
+              "type": "grid",
+              "label": "Results Grid"
+            }
+          ],
+          "flows": [
+            {
+              "id": "export-results",
+              "title": "Export Results CSV",
+              "mapping": {
+                "uiEvent": "Button 'Export' click",
+                "frontend": {
+                  "file": "allocation-results.component.ts",
+                  "function": "onExport"
+                },
+                "backend": {
+                  "controller": "ExportController.cs",
+                  "action": "AllocationResults"
+                },
+                "api": {
+                  "method": "GET",
+                  "url": "/api/export/allocation?period=YYYY-MM"
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "View",
+                    "name": "alloc.v_results_flat",
+                    "purpose": "Flattened results for export"
+                  }
+                ]
+              },
+              "notes": [
+                "Streams file to client"
+              ],
+              "sequenceDiagram": "sequenceDiagram\n    participant User\n    participant UI as Allocation Results\n    participant API as ExportController\n    participant DB as v_results_flat\n    \n    User->>UI: Click 'Export' button\n    UI->>API: GET /api/export/allocation?period=2025-10\n    Note over API: Query results view\n    API->>DB: SELECT * FROM v_results_flat\n    DB-->>API: Result set\n    Note over API: Stream as CSV\n    API-->>UI: File stream (text/csv)\n    UI-->>User: Download allocation_results.csv"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-ingestion",
+      "name": "Data Ingestion",
+      "overview": "Upload, validate, and stage source data from ERP and spreadsheets.",
+      "personas": [
+        {
+          "role": "Data Steward",
+          "summary": "Upload and validate files."
+        },
+        {
+          "role": "Developer",
+          "summary": "Implement parsers, validators, and staging pipelines."
+        }
+      ],
+      "concepts": [
+        {
+          "term": "Staging",
+          "explain": "Temporary tables for raw data before transformation."
+        },
+        {
+          "term": "Data Contract",
+          "explain": "Schema rules for incoming files/APIs."
+        }
+      ],
+      "components": [
+        {
+          "id": "file-upload",
+          "name": "File Upload",
+          "description": "Upload CSV/XLSX with schema validation.",
+          "route": "/ingestion/upload",
+          "elements": [
+            {
+              "id": "btn-upload",
+              "type": "button",
+              "label": "Upload"
+            },
+            {
+              "id": "drop-zone",
+              "type": "dropzone",
+              "label": "Drop files"
+            }
+          ],
+          "flows": [
+            {
+              "id": "upload-file",
+              "title": "Upload File",
+              "mapping": {
+                "uiEvent": "Drop file or click 'Upload'",
+                "frontend": {
+                  "file": "file-upload.component.ts",
+                  "function": "onUpload",
+                  "stateTouched": [
+                    "uploadProgress"
+                  ]
+                },
+                "backend": {
+                  "controller": "IngestionController.cs",
+                  "action": "Upload"
+                },
+                "api": {
+                  "method": "POST",
+                  "url": "/api/ingestion/upload",
+                  "payloadShape": {
+                    "file": "multipart/form-data"
+                  }
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_validate_contract"
+                  },
+                  {
+                    "order": 2,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_bulk_insert_raw"
+                  }
+                ]
+              },
+              "notes": [
+                "Large files use chunked upload"
+              ],
+              "sequenceDiagram": "sequenceDiagram\n    participant User\n    participant UI as File Upload Component\n    participant API as IngestionController\n    participant Val as p_validate_contract\n    participant DB as p_bulk_insert_raw\n    \n    User->>UI: Drop file or click 'Upload'\n    UI->>UI: Read file chunks\n    loop For each chunk\n        UI->>API: POST /api/ingestion/upload (chunk)\n        Note over API: Receive file chunk\n        API-->>UI: Chunk received\n        UI->>UI: Update progress bar\n    end\n    \n    UI->>API: POST /api/ingestion/upload (complete)\n    Note over API: All chunks received\n    API->>Val: Validate against contract\n    Val-->>API: Validation result\n    \n    alt Validation failed\n        API-->>UI: 400 Bad Request\n        UI-->>User: Show validation errors\n    else Validation passed\n        API->>DB: Bulk insert to staging\n        DB-->>API: Rows inserted\n        API-->>UI: 200 OK with file ID\n        UI->>UI: Clear form\n        UI-->>User: Upload successful\n    end"
+            },
+            {
+              "id": "reprocess-file",
+              "title": "Reprocess File",
+              "mapping": {
+                "uiEvent": "Button 'Reprocess' click",
+                "frontend": {
+                  "file": "file-upload.component.ts",
+                  "function": "onReprocess"
+                },
+                "backend": {
+                  "controller": "IngestionController.cs",
+                  "action": "Reprocess"
+                },
+                "api": {
+                  "method": "POST",
+                  "url": "/api/ingestion/reprocess",
+                  "payloadShape": {
+                    "fileId": "string"
+                  }
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_clear_staging"
+                  },
+                  {
+                    "order": 2,
+                    "type": "StoredProcedure",
+                    "name": "stage.p_bulk_insert_raw"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "contract-editor",
+          "name": "Data Contract Editor",
+          "description": "Define schemas, constraints, and mappings for input sources.",
+          "route": "/ingestion/contracts",
+          "elements": [
+            {
+              "id": "btn-save-contract",
+              "type": "button",
+              "label": "Save Contract"
+            }
+          ],
+          "flows": [
+            {
+              "id": "save-contract",
+              "title": "Save Contract",
+              "mapping": {
+                "uiEvent": "Button 'Save Contract' click",
+                "frontend": {
+                  "file": "contract-editor.component.ts",
+                  "function": "onSave"
+                },
+                "backend": {
+                  "controller": "ContractController.cs",
+                  "action": "Save"
+                },
+                "api": {
+                  "method": "POST",
+                  "url": "/api/contracts/save"
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "StoredProcedure",
+                    "name": "meta.p_save_contract"
+                  }
+                ]
+              },
+              "notes": [
+                "Versioned contracts with rollback"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reporting",
+      "name": "Reporting & Dashboards",
+      "overview": "Visualize KPIs, forecasts, and allocation results.",
+      "personas": [
+        {
+          "role": "Executive",
+          "summary": "Consume dashboards"
+        },
+        {
+          "role": "Analyst",
+          "summary": "Drill-through and export"
+        }
+      ],
+      "concepts": [
+        {
+          "term": "Drill-through",
+          "explain": "Navigate from summary to detail"
+        }
+      ],
+      "components": [
+        {
+          "id": "kpi-dashboard",
+          "name": "KPI Dashboard",
+          "description": "Overview of headline KPIs with filters.",
+          "route": "/reporting/kpi",
+          "elements": [
+            {
+              "id": "filter-period",
+              "type": "dropdown",
+              "label": "Period"
+            },
+            {
+              "id": "btn-export",
+              "type": "button",
+              "label": "Export PDF"
+            }
+          ],
+          "flows": [
+            {
+              "id": "export-dashboard",
+              "title": "Export Dashboard PDF",
+              "mapping": {
+                "uiEvent": "Button 'Export PDF' click",
+                "frontend": {
+                  "file": "kpi-dashboard.component.ts",
+                  "function": "onExport"
+                },
+                "backend": {
+                  "controller": "ReportController.cs",
+                  "action": "ExportPdf"
+                },
+                "api": {
+                  "method": "POST",
+                  "url": "/api/report/export/pdf",
+                  "payloadShape": {
+                    "dashboard": "string",
+                    "filters": "object"
+                  }
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "StoredProcedure",
+                    "name": "rep.p_render_dashboard_pdf"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "allocation-drill",
+          "name": "Allocation Drill-through",
+          "description": "Drill from KPI into allocation line items.",
+          "route": "/reporting/allocation-drill",
+          "elements": [
+            {
+              "id": "table-lines",
+              "type": "grid",
+              "label": "Line Items"
+            }
+          ],
+          "flows": [
+            {
+              "id": "load-lines",
+              "title": "Load Allocation Lines",
+              "mapping": {
+                "uiEvent": "Page load / filter change",
+                "frontend": {
+                  "file": "allocation-drill.component.ts",
+                  "function": "loadLines"
+                },
+                "backend": {
+                  "controller": "ReportingController.cs",
+                  "action": "GetAllocationLines"
+                },
+                "api": {
+                  "method": "GET",
+                  "url": "/api/reporting/allocation-lines?period=YYYY-MM&kpi=..."
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "View",
+                    "name": "rep.v_allocation_lines",
+                    "purpose": "Join of facts with attributes"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "user-management",
+      "name": "User Management",
+      "overview": "Manage users, roles, and permissions.",
+      "personas": [
+        {
+          "role": "Admin",
+          "summary": "Grant access and manage roles"
+        },
+        {
+          "role": "Developer",
+          "summary": "Integrate RBAC checks"
+        }
+      ],
+      "concepts": [
+        {
+          "term": "RBAC",
+          "explain": "Role-based access control"
+        }
+      ],
+      "components": [
+        {
+          "id": "user-list",
+          "name": "User List",
+          "description": "View, search, and create users.",
+          "route": "/admin/users",
+          "elements": [
+            {
+              "id": "btn-create",
+              "type": "button",
+              "label": "Create User"
+            }
+          ],
+          "flows": [
+            {
+              "id": "create-user",
+              "title": "Create User",
+              "mapping": {
+                "uiEvent": "Button 'Create User' click",
+                "frontend": {
+                  "file": "user-list.component.ts",
+                  "function": "onCreate"
+                },
+                "backend": {
+                  "controller": "UserController.cs",
+                  "action": "Create"
+                },
+                "api": {
+                  "method": "POST",
+                  "url": "/api/users/create",
+                  "payloadShape": {
+                    "email": "string",
+                    "roleIds": "number[]"
+                  }
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "StoredProcedure",
+                    "name": "auth.p_create_user"
+                  },
+                  {
+                    "order": 2,
+                    "type": "StoredProcedure",
+                    "name": "auth.p_assign_roles"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "role-editor",
+          "name": "Role Editor",
+          "description": "Create roles and assign permissions.",
+          "route": "/admin/roles",
+          "elements": [
+            {
+              "id": "btn-save-role",
+              "type": "button",
+              "label": "Save Role"
+            }
+          ],
+          "flows": [
+            {
+              "id": "save-role",
+              "title": "Save Role",
+              "mapping": {
+                "uiEvent": "Button 'Save Role' click",
+                "frontend": {
+                  "file": "role-editor.component.ts",
+                  "function": "onSave"
+                },
+                "backend": {
+                  "controller": "RoleController.cs",
+                  "action": "Save"
+                },
+                "api": {
+                  "method": "POST",
+                  "url": "/api/roles/save"
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "StoredProcedure",
+                    "name": "auth.p_save_role"
+                  },
+                  {
+                    "order": 2,
+                    "type": "StoredProcedure",
+                    "name": "auth.p_save_role_permissions"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "audit-compliance",
+      "name": "Audit & Compliance",
+      "overview": "Track system changes, approvals, and data lineage for audits.",
+      "personas": [
+        {
+          "role": "Auditor",
+          "summary": "Review change trails"
+        },
+        {
+          "role": "Platform Eng",
+          "summary": "Provide evidence to auditors"
+        }
+      ],
+      "concepts": [
+        {
+          "term": "Audit Trail",
+          "explain": "History of actions and changes across the system."
+        }
+      ],
+      "components": [
+        {
+          "id": "audit-log",
+          "name": "Audit Log",
+          "description": "Searchable log of user and system actions.",
+          "route": "/compliance/audit-log",
+          "elements": [
+            {
+              "id": "txt-search",
+              "type": "input",
+              "label": "Search"
+            }
+          ],
+          "flows": [
+            {
+              "id": "search-audit",
+              "title": "Search Audit Entries",
+              "mapping": {
+                "uiEvent": "Search input submit",
+                "frontend": {
+                  "file": "audit-log.component.ts",
+                  "function": "onSearch"
+                },
+                "backend": {
+                  "controller": "AuditController.cs",
+                  "action": "Search"
+                },
+                "api": {
+                  "method": "GET",
+                  "url": "/api/audit/search?q=..."
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "Table",
+                    "name": "meta.audit_events",
+                    "purpose": "Append-only log"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "lineage-viewer",
+          "name": "Lineage Viewer",
+          "description": "Visualize lineage from UI actions to database artifacts.",
+          "route": "/compliance/lineage",
+          "elements": [
+            {
+              "id": "graph-lineage",
+              "type": "graph",
+              "label": "Lineage Graph"
+            }
+          ],
+          "flows": [
+            {
+              "id": "render-lineage",
+              "title": "Render Lineage Graph",
+              "mapping": {
+                "uiEvent": "Page load / refresh",
+                "frontend": {
+                  "file": "lineage-viewer.component.ts",
+                  "function": "renderGraph"
+                },
+                "backend": {
+                  "controller": "LineageController.cs",
+                  "action": "GetGraph"
+                },
+                "api": {
+                  "method": "GET",
+                  "url": "/api/lineage/graph?module=..."
+                },
+                "database": [
+                  {
+                    "order": 1,
+                    "type": "View",
+                    "name": "meta.v_lineage_edges",
+                    "purpose": "Precomputed edges for graph"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "glossary": [
+    {
+      "term": "SP",
+      "definition": "Stored Procedure"
+    },
+    {
+      "term": "Controller",
+      "definition": "Server-side class that processes API requests."
+    },
+    {
+      "term": "Staging",
+      "definition": "Temporary area for raw data before transformation."
+    },
+    {
+      "term": "RBAC",
+      "definition": "Role-based access control"
+    }
+  ],
+  "links": [
+    {
+      "label": "Engineering Standards",
+      "href": "#"
+    },
+    {
+      "label": "Product Docs",
+      "href": "#"
+    }
+  ]
+}
